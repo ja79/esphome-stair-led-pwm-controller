@@ -1,0 +1,1576 @@
+esphome:
+  name: staircase
+  friendly_name: Staircase
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          // Intentionally zero all PWM channels on boot to guarantee
+          // a clean state regardless of the device's previous operation.
+          auto set_channel = [](int index, float value) {
+            value = std::max(0.0f, std::min(1.0f, value));
+            switch (index) {
+              case 0: id(pwm_00).set_level(value); break;
+              case 1: id(pwm_01).set_level(value); break;
+              case 2: id(pwm_02).set_level(value); break;
+              case 3: id(pwm_03).set_level(value); break;
+              case 4: id(pwm_04).set_level(value); break;
+              case 5: id(pwm_05).set_level(value); break;
+              case 6: id(pwm_06).set_level(value); break;
+              case 7: id(pwm_07).set_level(value); break;
+              case 8: id(pwm_08).set_level(value); break;
+              case 9: id(pwm_09).set_level(value); break;
+              case 10: id(pwm_10).set_level(value); break;
+              case 11: id(pwm_11).set_level(value); break;
+              case 12: id(pwm_12).set_level(value); break;
+              case 13: id(pwm_13).set_level(value); break;
+              case 14: id(pwm_14).set_level(value); break;
+              case 15: id(pwm_15).set_level(value); break;
+              case 16: id(pwm_16).set_level(value); break;
+              case 17: id(pwm_17).set_level(value); break;
+              case 18: id(pwm_18).set_level(value); break;
+              case 19: id(pwm_19).set_level(value); break;
+              case 20: id(pwm_20).set_level(value); break;
+              case 21: id(pwm_21).set_level(value); break;
+              case 22: id(pwm_22).set_level(value); break;
+              case 23: id(pwm_23).set_level(value); break;
+              case 24: id(pwm_24).set_level(value); break;
+              case 25: id(pwm_25).set_level(value); break;
+              case 26: id(pwm_26).set_level(value); break;
+              case 27: id(pwm_27).set_level(value); break;
+              case 28: id(pwm_28).set_level(value); break;
+              case 29: id(pwm_29).set_level(value); break;
+              case 30: id(pwm_30).set_level(value); break;
+              case 31: id(pwm_31).set_level(value); break;
+            }
+          };
+          for (int i = 0; i < 32; i++) {
+            set_channel(i, 0.0f);
+          }
+
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO
+
+# ---------------------------------------------------------------------------
+# API — Native ESPHome API used by Home Assistant.
+# Generate a new encryption key with: esphome generate-key
+# Then store it in your secrets.yaml as: api_encryption_key: "your_key_here"
+# ---------------------------------------------------------------------------
+api:
+  reboot_timeout: 0s
+  encryption:
+    key: !secret api_encryption_key
+
+# ---------------------------------------------------------------------------
+# OTA — Over-the-Air firmware updates.
+# Set a strong password and store it in secrets.yaml as:
+#   ota_password: "your_password_here"
+# ---------------------------------------------------------------------------
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+# ---------------------------------------------------------------------------
+# Wi-Fi — add the following keys to your secrets.yaml:
+#   wifi_ssid: "YourNetworkName"
+#   wifi_password: "YourNetworkPassword"
+# ---------------------------------------------------------------------------
+wifi:
+  reboot_timeout: 0s
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+# ---------------------------------------------------------------------------
+# Web server — built-in HTTP dashboard accessible at http://<device-ip>
+# Store the password in secrets.yaml as: web_server_password: "your_password"
+# ---------------------------------------------------------------------------
+web_server:
+  port: 80
+  auth:
+    username: admin
+    password: !secret web_server_password
+  version: 3
+
+# ---------------------------------------------------------------------------
+# I2C bus — SDA on GPIO8, SCL on GPIO9 (ESP32-S3 DevKit default).
+# Adjust pins if your wiring differs.
+# ---------------------------------------------------------------------------
+i2c:
+  sda: GPIO8
+  scl: GPIO9
+  scan: true
+
+# ---------------------------------------------------------------------------
+# PCA9685 — two 16-channel PWM drivers chained on the I2C bus.
+# pca_1: address 0x40 (A0-A5 all LOW)   → channels 0-15  (steps 1-16)
+# pca_2: address 0x41 (A0 HIGH, rest LOW) → channels 0-15  (steps 17-32)
+# ---------------------------------------------------------------------------
+pca9685:
+  - id: pca_1
+    address: 0x40
+    frequency: 1000Hz
+    phase_balancer: none
+  - id: pca_2
+    address: 0x41
+    frequency: 1000Hz
+    phase_balancer: none
+
+# ---------------------------------------------------------------------------
+# Global state variables (all volatile — reset to defaults on every boot).
+#
+# stair_mode:
+#   0 = off
+#   1 = light-on wave in progress
+#   2 = fully lit, counting down hold timer
+#   3 = light-off wave in progress
+#   4 = fire alarm (all on, stays on until alarm clears)
+#
+# off_direction (used during mode 3 fade-out):
+#   0 = from centre outward toward both sensors
+#   1 = from top toward the bottom sensor
+#   2 = from bottom toward the top sensor
+# ---------------------------------------------------------------------------
+globals:
+  - id: stair_mode
+    type: int
+    restore_value: no
+    initial_value: "0"
+
+  - id: bottom_wave_active
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+  - id: top_wave_active
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+  - id: bottom_wave_start_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+
+  - id: top_wave_start_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+
+  - id: hold_until_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+
+  - id: off_from_edges
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+  - id: off_direction
+    type: int
+    restore_value: no
+    initial_value: "0"
+
+# ---------------------------------------------------------------------------
+# Tunable parameters — all exposed to Home Assistant and the web UI.
+# Values are persisted across reboots (restore_value: true).
+# ---------------------------------------------------------------------------
+number:
+  - platform: template
+    id: stair_count
+    name: "Step count"
+    optimistic: true
+    restore_value: true
+    initial_value: 32
+    min_value: 1
+    max_value: 32
+    step: 1
+    mode: box
+
+  - platform: template
+    id: on_speed_ms
+    name: "Fade-in duration"
+    unit_of_measurement: "ms"
+    optimistic: true
+    restore_value: true
+    initial_value: 200
+    min_value: 5
+    max_value: 1000
+    step: 5
+    mode: box
+
+  - platform: template
+    id: off_speed_ms
+    name: "Fade-out duration"
+    unit_of_measurement: "ms"
+    optimistic: true
+    restore_value: true
+    initial_value: 200
+    min_value: 5
+    max_value: 1000
+    step: 5
+    mode: box
+
+  - platform: template
+    id: wave_threshold_percent
+    name: "Wave overlap threshold"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 35
+    min_value: 0
+    max_value: 100
+    step: 1
+    mode: box
+
+  - platform: template
+    id: hold_time_s
+    name: "Hold time"
+    unit_of_measurement: "s"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 1
+    max_value: 3600
+    step: 1
+    mode: box
+
+  # Per-step brightness limits (min = nightlight level, max = full brightness).
+  # Both values are in percent (0-100). Setting min > 0 keeps a dim glow when off.
+
+  - platform: template
+    id: pwm_00_min_percent
+    name: "Min brightness 01"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_00_max_percent
+    name: "Max brightness 01"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_01_min_percent
+    name: "Min brightness 02"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_01_max_percent
+    name: "Max brightness 02"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_02_min_percent
+    name: "Min brightness 03"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_02_max_percent
+    name: "Max brightness 03"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_03_min_percent
+    name: "Min brightness 04"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_03_max_percent
+    name: "Max brightness 04"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_04_min_percent
+    name: "Min brightness 05"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_04_max_percent
+    name: "Max brightness 05"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_05_min_percent
+    name: "Min brightness 06"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_05_max_percent
+    name: "Max brightness 06"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_06_min_percent
+    name: "Min brightness 07"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_06_max_percent
+    name: "Max brightness 07"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_07_min_percent
+    name: "Min brightness 08"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_07_max_percent
+    name: "Max brightness 08"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_08_min_percent
+    name: "Min brightness 09"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_08_max_percent
+    name: "Max brightness 09"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_09_min_percent
+    name: "Min brightness 10"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_09_max_percent
+    name: "Max brightness 10"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_10_min_percent
+    name: "Min brightness 11"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_10_max_percent
+    name: "Max brightness 11"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_11_min_percent
+    name: "Min brightness 12"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_11_max_percent
+    name: "Max brightness 12"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_12_min_percent
+    name: "Min brightness 13"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_12_max_percent
+    name: "Max brightness 13"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_13_min_percent
+    name: "Min brightness 14"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_13_max_percent
+    name: "Max brightness 14"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_14_min_percent
+    name: "Min brightness 15"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_14_max_percent
+    name: "Max brightness 15"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_15_min_percent
+    name: "Min brightness 16"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_15_max_percent
+    name: "Max brightness 16"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_16_min_percent
+    name: "Min brightness 17"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_16_max_percent
+    name: "Max brightness 17"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_17_min_percent
+    name: "Min brightness 18"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_17_max_percent
+    name: "Max brightness 18"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_18_min_percent
+    name: "Min brightness 19"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_18_max_percent
+    name: "Max brightness 19"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_19_min_percent
+    name: "Min brightness 20"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_19_max_percent
+    name: "Max brightness 20"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_20_min_percent
+    name: "Min brightness 21"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_20_max_percent
+    name: "Max brightness 21"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_21_min_percent
+    name: "Min brightness 22"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_21_max_percent
+    name: "Max brightness 22"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_22_min_percent
+    name: "Min brightness 23"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_22_max_percent
+    name: "Max brightness 23"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_23_min_percent
+    name: "Min brightness 24"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_23_max_percent
+    name: "Max brightness 24"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_24_min_percent
+    name: "Min brightness 25"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_24_max_percent
+    name: "Max brightness 25"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_25_min_percent
+    name: "Min brightness 26"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_25_max_percent
+    name: "Max brightness 26"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_26_min_percent
+    name: "Min brightness 27"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_26_max_percent
+    name: "Max brightness 27"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_27_min_percent
+    name: "Min brightness 28"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_27_max_percent
+    name: "Max brightness 28"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_28_min_percent
+    name: "Min brightness 29"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_28_max_percent
+    name: "Max brightness 29"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_29_min_percent
+    name: "Min brightness 30"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_29_max_percent
+    name: "Max brightness 30"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_30_min_percent
+    name: "Min brightness 31"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_30_max_percent
+    name: "Max brightness 31"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_31_min_percent
+    name: "Min brightness 32"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+  - platform: template
+    id: pwm_31_max_percent
+    name: "Max brightness 32"
+    unit_of_measurement: "%"
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+    min_value: 0
+    max_value: 100
+    step: 0.1
+    mode: box
+
+# ---------------------------------------------------------------------------
+# Binary sensors
+#
+# pir_bottom — PIR at the bottom of the stairs (GPIO4, active-HIGH with pull-down)
+# pir_top    — PIR at the top of the stairs    (GPIO5, active-HIGH with pull-down)
+# fire_alarm  — virtual boolean synced from Home Assistant
+#               (input_boolean.fire_alarm must exist in HA)
+# ---------------------------------------------------------------------------
+binary_sensor:
+  - platform: gpio
+    id: pir_bottom
+    name: "PIR bottom"
+    pin:
+      number: GPIO4
+      mode:
+        input: true
+        pulldown: true
+    on_press:
+      then:
+        - lambda: |-
+            const uint32_t now = millis();
+            // Ignore PIR triggers while fire alarm is active.
+            if (id(fire_alarm).state) {
+              return;
+            }
+            if (id(stair_mode) == 2 && id(off_from_edges)) {
+              // Already fully lit in fire-alarm-style mode: just extend the hold timer.
+              id(hold_until_ms) = now + (uint32_t) (id(hold_time_s).state * 1000.0f);
+            } else {
+              const bool start_new_wave = id(stair_mode) != 1 || !id(bottom_wave_active);
+              id(stair_mode) = 1;
+              id(off_from_edges) = false; // explicit reset for consistency with interval logic
+              id(off_direction) = id(top_wave_active) ? 0 : 1;
+              if (start_new_wave) {
+                id(bottom_wave_active) = true;
+                id(bottom_wave_start_ms) = now;
+              }
+              id(hold_until_ms) = now + (uint32_t) (id(hold_time_s).state * 1000.0f);
+            }
+
+  - platform: gpio
+    id: pir_top
+    name: "PIR top"
+    pin:
+      number: GPIO5
+      mode:
+        input: true
+        pulldown: true
+    on_press:
+      then:
+        - lambda: |-
+            const uint32_t now = millis();
+            // Ignore PIR triggers while fire alarm is active.
+            if (id(fire_alarm).state) {
+              return;
+            }
+            if (id(stair_mode) == 2 && id(off_from_edges)) {
+              // Already fully lit in fire-alarm-style mode: just extend the hold timer.
+              id(hold_until_ms) = now + (uint32_t) (id(hold_time_s).state * 1000.0f);
+            } else {
+              const bool start_new_wave = id(stair_mode) != 1 || !id(top_wave_active);
+              id(stair_mode) = 1;
+              id(off_from_edges) = false; // explicit reset for consistency with interval logic
+              id(off_direction) = id(bottom_wave_active) ? 0 : 2;
+              if (start_new_wave) {
+                id(top_wave_active) = true;
+                id(top_wave_start_ms) = now;
+              }
+              id(hold_until_ms) = now + (uint32_t) (id(hold_time_s).state * 1000.0f);
+            }
+
+  - platform: homeassistant
+    id: fire_alarm
+    name: "Fire alarm"
+    entity_id: input_boolean.fire_alarm
+
+# ---------------------------------------------------------------------------
+# Main control loop — runs every 20 ms (50 Hz).
+#
+# State machine:
+#   mode 0: all off — nothing to do.
+#   mode 1: fade-in wave — each step lights up with a staggered delay.
+#           When all steps reach full brightness → transition to mode 2.
+#   mode 2: hold — steps stay fully lit until hold_until_ms expires,
+#           then transition to mode 3. PIR activity resets the timer.
+#   mode 3: fade-out wave — each step fades down with a staggered delay.
+#           Direction is determined by off_direction / off_from_edges.
+#           When all steps reach zero → transition to mode 0.
+#   mode 4: fire alarm — all steps forced to full brightness immediately.
+#           Stays in mode 4 while fire_alarm is active; when cleared
+#           the next interval tick moves to mode 2 with off_from_edges=true.
+# ---------------------------------------------------------------------------
+interval:
+  - interval: 20ms
+    then:
+      - lambda: |-
+          static float level[32] = {0.0f};
+          static bool off_initialized = false;
+          static uint32_t off_start_ms = 0;
+
+          auto clamp01 = [](float value) -> float {
+            return std::max(0.0f, std::min(1.0f, value));
+          };
+
+          // Raw PWM output — value in [0, 1].
+          auto set_channel = [](int index, float value) {
+            value = std::max(0.0f, std::min(1.0f, value));
+            switch (index) {
+              case 0: id(pwm_00).set_level(value); break;
+              case 1: id(pwm_01).set_level(value); break;
+              case 2: id(pwm_02).set_level(value); break;
+              case 3: id(pwm_03).set_level(value); break;
+              case 4: id(pwm_04).set_level(value); break;
+              case 5: id(pwm_05).set_level(value); break;
+              case 6: id(pwm_06).set_level(value); break;
+              case 7: id(pwm_07).set_level(value); break;
+              case 8: id(pwm_08).set_level(value); break;
+              case 9: id(pwm_09).set_level(value); break;
+              case 10: id(pwm_10).set_level(value); break;
+              case 11: id(pwm_11).set_level(value); break;
+              case 12: id(pwm_12).set_level(value); break;
+              case 13: id(pwm_13).set_level(value); break;
+              case 14: id(pwm_14).set_level(value); break;
+              case 15: id(pwm_15).set_level(value); break;
+              case 16: id(pwm_16).set_level(value); break;
+              case 17: id(pwm_17).set_level(value); break;
+              case 18: id(pwm_18).set_level(value); break;
+              case 19: id(pwm_19).set_level(value); break;
+              case 20: id(pwm_20).set_level(value); break;
+              case 21: id(pwm_21).set_level(value); break;
+              case 22: id(pwm_22).set_level(value); break;
+              case 23: id(pwm_23).set_level(value); break;
+              case 24: id(pwm_24).set_level(value); break;
+              case 25: id(pwm_25).set_level(value); break;
+              case 26: id(pwm_26).set_level(value); break;
+              case 27: id(pwm_27).set_level(value); break;
+              case 28: id(pwm_28).set_level(value); break;
+              case 29: id(pwm_29).set_level(value); break;
+              case 30: id(pwm_30).set_level(value); break;
+              case 31: id(pwm_31).set_level(value); break;
+            }
+          };
+
+          // Scaled PWM output — maps logical [0, 1] to the per-step [min, max] range
+          // configured in Home Assistant. Clamps max_level so it is always >= min_level.
+          auto set_channel_scaled = [&](int index, float value) {
+            value = std::max(0.0f, std::min(1.0f, value));
+
+            auto get_min_level = [](int channel) -> float {
+              switch (channel) {
+              case 0: return id(pwm_00_min_percent).state / 100.0f;
+              case 1: return id(pwm_01_min_percent).state / 100.0f;
+              case 2: return id(pwm_02_min_percent).state / 100.0f;
+              case 3: return id(pwm_03_min_percent).state / 100.0f;
+              case 4: return id(pwm_04_min_percent).state / 100.0f;
+              case 5: return id(pwm_05_min_percent).state / 100.0f;
+              case 6: return id(pwm_06_min_percent).state / 100.0f;
+              case 7: return id(pwm_07_min_percent).state / 100.0f;
+              case 8: return id(pwm_08_min_percent).state / 100.0f;
+              case 9: return id(pwm_09_min_percent).state / 100.0f;
+              case 10: return id(pwm_10_min_percent).state / 100.0f;
+              case 11: return id(pwm_11_min_percent).state / 100.0f;
+              case 12: return id(pwm_12_min_percent).state / 100.0f;
+              case 13: return id(pwm_13_min_percent).state / 100.0f;
+              case 14: return id(pwm_14_min_percent).state / 100.0f;
+              case 15: return id(pwm_15_min_percent).state / 100.0f;
+              case 16: return id(pwm_16_min_percent).state / 100.0f;
+              case 17: return id(pwm_17_min_percent).state / 100.0f;
+              case 18: return id(pwm_18_min_percent).state / 100.0f;
+              case 19: return id(pwm_19_min_percent).state / 100.0f;
+              case 20: return id(pwm_20_min_percent).state / 100.0f;
+              case 21: return id(pwm_21_min_percent).state / 100.0f;
+              case 22: return id(pwm_22_min_percent).state / 100.0f;
+              case 23: return id(pwm_23_min_percent).state / 100.0f;
+              case 24: return id(pwm_24_min_percent).state / 100.0f;
+              case 25: return id(pwm_25_min_percent).state / 100.0f;
+              case 26: return id(pwm_26_min_percent).state / 100.0f;
+              case 27: return id(pwm_27_min_percent).state / 100.0f;
+              case 28: return id(pwm_28_min_percent).state / 100.0f;
+              case 29: return id(pwm_29_min_percent).state / 100.0f;
+              case 30: return id(pwm_30_min_percent).state / 100.0f;
+              case 31: return id(pwm_31_min_percent).state / 100.0f;
+              default: return 0.0f;
+              }
+            };
+
+            auto get_max_level = [](int channel) -> float {
+              switch (channel) {
+              case 0: return id(pwm_00_max_percent).state / 100.0f;
+              case 1: return id(pwm_01_max_percent).state / 100.0f;
+              case 2: return id(pwm_02_max_percent).state / 100.0f;
+              case 3: return id(pwm_03_max_percent).state / 100.0f;
+              case 4: return id(pwm_04_max_percent).state / 100.0f;
+              case 5: return id(pwm_05_max_percent).state / 100.0f;
+              case 6: return id(pwm_06_max_percent).state / 100.0f;
+              case 7: return id(pwm_07_max_percent).state / 100.0f;
+              case 8: return id(pwm_08_max_percent).state / 100.0f;
+              case 9: return id(pwm_09_max_percent).state / 100.0f;
+              case 10: return id(pwm_10_max_percent).state / 100.0f;
+              case 11: return id(pwm_11_max_percent).state / 100.0f;
+              case 12: return id(pwm_12_max_percent).state / 100.0f;
+              case 13: return id(pwm_13_max_percent).state / 100.0f;
+              case 14: return id(pwm_14_max_percent).state / 100.0f;
+              case 15: return id(pwm_15_max_percent).state / 100.0f;
+              case 16: return id(pwm_16_max_percent).state / 100.0f;
+              case 17: return id(pwm_17_max_percent).state / 100.0f;
+              case 18: return id(pwm_18_max_percent).state / 100.0f;
+              case 19: return id(pwm_19_max_percent).state / 100.0f;
+              case 20: return id(pwm_20_max_percent).state / 100.0f;
+              case 21: return id(pwm_21_max_percent).state / 100.0f;
+              case 22: return id(pwm_22_max_percent).state / 100.0f;
+              case 23: return id(pwm_23_max_percent).state / 100.0f;
+              case 24: return id(pwm_24_max_percent).state / 100.0f;
+              case 25: return id(pwm_25_max_percent).state / 100.0f;
+              case 26: return id(pwm_26_max_percent).state / 100.0f;
+              case 27: return id(pwm_27_max_percent).state / 100.0f;
+              case 28: return id(pwm_28_max_percent).state / 100.0f;
+              case 29: return id(pwm_29_max_percent).state / 100.0f;
+              case 30: return id(pwm_30_max_percent).state / 100.0f;
+              case 31: return id(pwm_31_max_percent).state / 100.0f;
+              default: return 0.6f;
+              }
+            };
+
+            const float min_level = std::max(0.0f, std::min(1.0f, get_min_level(index)));
+            const float max_level = std::max(min_level, std::min(1.0f, get_max_level(index)));
+            set_channel(index, min_level + ((max_level - min_level) * value));
+          };
+
+          const uint32_t now = millis();
+          const int count = std::max(1, std::min(32, (int) roundf(id(stair_count).state)));
+          const uint32_t on_fade_ms  = std::max((uint32_t) 5, (uint32_t) id(on_speed_ms).state);
+          const uint32_t off_fade_ms = std::max((uint32_t) 5, (uint32_t) id(off_speed_ms).state);
+          const float threshold = std::max(0.0f, std::min(100.0f, id(wave_threshold_percent).state)) / 100.0f;
+          // Step delay = fraction of fade duration; controls how much each step lags behind the previous one.
+          const uint32_t on_step_delay_ms  = threshold <= 0.0f ? (uint32_t) 0 : std::max((uint32_t) 1, (uint32_t) (on_fade_ms  * threshold));
+          const uint32_t off_step_delay_ms = threshold <= 0.0f ? (uint32_t) 0 : std::max((uint32_t) 1, (uint32_t) (off_fade_ms * threshold));
+
+          // --- Mode 4: fire alarm ---
+          // Force all 32 channels to full brightness immediately and hold there.
+          if (id(fire_alarm).state) {
+            off_initialized = false;
+            id(stair_mode) = 4;
+            id(bottom_wave_active) = false;
+            id(top_wave_active) = false;
+            id(off_from_edges) = true;
+
+            for (int i = 0; i < 32; i++) {
+              level[i] = 1.0f;
+              set_channel(i, 1.0f);
+            }
+            return;
+          }
+
+          // Fire alarm just cleared — move to hold mode so the staircase
+          // fades out gracefully rather than switching off instantly.
+          if (id(stair_mode) == 4) {
+            id(stair_mode) = 2;
+            id(off_from_edges) = true;
+            id(hold_until_ms) = now + (uint32_t) (id(hold_time_s).state * 1000.0f);
+            for (int i = 0; i < 32; i++) {
+              level[i] = 1.0f;
+            }
+          }
+
+          // --- PIR re-trigger during hold phase ---
+          // If already fully lit (mode 2, off_from_edges), just extend the timer.
+          if (id(pir_bottom).state) {
+            if (id(stair_mode) == 2 && id(off_from_edges)) {
+              id(hold_until_ms) = now + (uint32_t) (id(hold_time_s).state * 1000.0f);
+            } else {
+              const bool start_new_wave = id(stair_mode) != 1 || !id(bottom_wave_active);
+              id(stair_mode) = 1;
+              id(off_from_edges) = false;
+              id(off_direction) = id(top_wave_active) ? 0 : 1;
+              if (start_new_wave) {
+                id(bottom_wave_active) = true;
+                id(bottom_wave_start_ms) = now;
+              }
+              id(hold_until_ms) = now + (uint32_t) (id(hold_time_s).state * 1000.0f);
+            }
+          }
+
+          if (id(pir_top).state) {
+            if (id(stair_mode) == 2 && id(off_from_edges)) {
+              id(hold_until_ms) = now + (uint32_t) (id(hold_time_s).state * 1000.0f);
+            } else {
+              const bool start_new_wave = id(stair_mode) != 1 || !id(top_wave_active);
+              id(stair_mode) = 1;
+              id(off_from_edges) = false;
+              id(off_direction) = id(bottom_wave_active) ? 0 : 2;
+              if (start_new_wave) {
+                id(top_wave_active) = true;
+                id(top_wave_start_ms) = now;
+              }
+              id(hold_until_ms) = now + (uint32_t) (id(hold_time_s).state * 1000.0f);
+            }
+          }
+
+          // active_count = how many channels to drive (32 in fire/alarm mode, else stair_count).
+          const int active_count = id(off_from_edges) ? 32 : count;
+
+          // --- Mode 1: fade-in wave ---
+          if (id(stair_mode) == 1) {
+            off_initialized = false;
+            id(off_from_edges) = false;
+            bool all_on = true;
+
+            for (int i = 0; i < active_count; i++) {
+              float target = level[i];
+
+              if (id(bottom_wave_active)) {
+                // Wave from step 0 upward.
+                const int offset = i;
+                const int32_t elapsed = (int32_t) (now - id(bottom_wave_start_ms)) - (int32_t) (offset * on_step_delay_ms);
+                if (elapsed >= 0) {
+                  target = std::max(target, clamp01((float) elapsed / (float) on_fade_ms));
+                }
+              }
+
+              if (id(top_wave_active)) {
+                // Wave from the top step downward.
+                const int offset = active_count - 1 - i;
+                const int32_t elapsed = (int32_t) (now - id(top_wave_start_ms)) - (int32_t) (offset * on_step_delay_ms);
+                if (elapsed >= 0) {
+                  target = std::max(target, clamp01((float) elapsed / (float) on_fade_ms));
+                }
+              }
+
+              // Level can only increase during fade-in.
+              level[i] = std::max(level[i], target);
+              if (level[i] < 0.999f) {
+                all_on = false;
+              }
+            }
+
+            // Zero out unused channels.
+            for (int i = active_count; i < 32; i++) {
+              level[i] = 0.0f;
+            }
+
+            if (all_on) {
+              id(bottom_wave_active) = false;
+              id(top_wave_active) = false;
+              id(stair_mode) = 2;
+              id(hold_until_ms) = now + (uint32_t) (id(hold_time_s).state * 1000.0f);
+            }
+
+          // --- Mode 2: hold ---
+          } else if (id(stair_mode) == 2) {
+            off_initialized = false;
+
+            for (int i = 0; i < active_count; i++) {
+              level[i] = 1.0f;
+            }
+            for (int i = active_count; i < 32; i++) {
+              level[i] = 0.0f;
+            }
+
+            if ((int32_t) (now - id(hold_until_ms)) >= 0) {
+              id(stair_mode) = 3;
+              off_initialized = false;
+            }
+
+          // --- Mode 3: fade-out wave ---
+          } else if (id(stair_mode) == 3) {
+            if (!off_initialized) {
+              off_initialized = true;
+              off_start_ms = now;
+            }
+
+            bool all_off = true;
+            // Center position used for symmetric fade-out (off_direction == 0).
+            const float center = ((float) active_count - 1.0f) / 2.0f;
+
+            for (int i = 0; i < active_count; i++) {
+              // distance_from_start controls when each step begins to fade.
+              int distance_from_start = 0;
+              if (id(off_from_edges)) {
+                // Fade inward from both ends simultaneously.
+                distance_from_start = std::min(i, active_count - 1 - i);
+              } else if (id(off_direction) == 1) {
+                // Fade from the top step downward (person came from bottom).
+                distance_from_start = active_count - 1 - i;
+              } else if (id(off_direction) == 2) {
+                // Fade from the bottom step upward (person came from top).
+                distance_from_start = i;
+              } else {
+                // Fade outward from the centre toward both ends.
+                distance_from_start = (int) ceilf(fabsf((float) i - center) - 0.5f);
+              }
+
+              const int32_t elapsed = (int32_t) (now - off_start_ms) - (int32_t) (distance_from_start * off_step_delay_ms);
+              float target = 1.0f;
+
+              if (elapsed >= 0) {
+                target = 1.0f - clamp01((float) elapsed / (float) off_fade_ms);
+              }
+
+              // Level can only decrease during fade-out.
+              level[i] = std::min(level[i], target);
+              if (level[i] > 0.001f) {
+                all_off = false;
+              }
+            }
+
+            for (int i = active_count; i < 32; i++) {
+              level[i] = 0.0f;
+            }
+
+            if (all_off) {
+              id(stair_mode) = 0;
+              off_initialized = false;
+              id(off_from_edges) = false;
+            }
+
+          // --- Mode 0: off ---
+          } else {
+            off_initialized = false;
+            for (int i = 0; i < 32; i++) {
+              level[i] = 0.0f;
+            }
+          }
+
+          // Write final levels through the per-step brightness scaler.
+          for (int i = 0; i < 32; i++) {
+            set_channel_scaled(i, i < active_count ? level[i] : 0.0f);
+          }
+
+# ---------------------------------------------------------------------------
+# PWM output channels
+# pca_1 channels 0-15  → steps  1-16
+# pca_2 channels 0-15  → steps 17-32
+# ---------------------------------------------------------------------------
+output:
+  - platform: pca9685
+    id: pwm_00
+    pca9685_id: pca_1
+    channel: 0
+  - platform: pca9685
+    id: pwm_01
+    pca9685_id: pca_1
+    channel: 1
+  - platform: pca9685
+    id: pwm_02
+    pca9685_id: pca_1
+    channel: 2
+  - platform: pca9685
+    id: pwm_03
+    pca9685_id: pca_1
+    channel: 3
+  - platform: pca9685
+    id: pwm_04
+    pca9685_id: pca_1
+    channel: 4
+  - platform: pca9685
+    id: pwm_05
+    pca9685_id: pca_1
+    channel: 5
+  - platform: pca9685
+    id: pwm_06
+    pca9685_id: pca_1
+    channel: 6
+  - platform: pca9685
+    id: pwm_07
+    pca9685_id: pca_1
+    channel: 7
+  - platform: pca9685
+    id: pwm_08
+    pca9685_id: pca_1
+    channel: 8
+  - platform: pca9685
+    id: pwm_09
+    pca9685_id: pca_1
+    channel: 9
+  - platform: pca9685
+    id: pwm_10
+    pca9685_id: pca_1
+    channel: 10
+  - platform: pca9685
+    id: pwm_11
+    pca9685_id: pca_1
+    channel: 11
+  - platform: pca9685
+    id: pwm_12
+    pca9685_id: pca_1
+    channel: 12
+  - platform: pca9685
+    id: pwm_13
+    pca9685_id: pca_1
+    channel: 13
+  - platform: pca9685
+    id: pwm_14
+    pca9685_id: pca_1
+    channel: 14
+  - platform: pca9685
+    id: pwm_15
+    pca9685_id: pca_1
+    channel: 15
+  - platform: pca9685
+    id: pwm_16
+    pca9685_id: pca_2
+    channel: 0
+  - platform: pca9685
+    id: pwm_17
+    pca9685_id: pca_2
+    channel: 1
+  - platform: pca9685
+    id: pwm_18
+    pca9685_id: pca_2
+    channel: 2
+  - platform: pca9685
+    id: pwm_19
+    pca9685_id: pca_2
+    channel: 3
+  - platform: pca9685
+    id: pwm_20
+    pca9685_id: pca_2
+    channel: 4
+  - platform: pca9685
+    id: pwm_21
+    pca9685_id: pca_2
+    channel: 5
+  - platform: pca9685
+    id: pwm_22
+    pca9685_id: pca_2
+    channel: 6
+  - platform: pca9685
+    id: pwm_23
+    pca9685_id: pca_2
+    channel: 7
+  - platform: pca9685
+    id: pwm_24
+    pca9685_id: pca_2
+    channel: 8
+  - platform: pca9685
+    id: pwm_25
+    pca9685_id: pca_2
+    channel: 9
+  - platform: pca9685
+    id: pwm_26
+    pca9685_id: pca_2
+    channel: 10
+  - platform: pca9685
+    id: pwm_27
+    pca9685_id: pca_2
+    channel: 11
+  - platform: pca9685
+    id: pwm_28
+    pca9685_id: pca_2
+    channel: 12
+  - platform: pca9685
+    id: pwm_29
+    pca9685_id: pca_2
+    channel: 13
+  - platform: pca9685
+    id: pwm_30
+    pca9685_id: pca_2
+    channel: 14
+  - platform: pca9685
+    id: pwm_31
+    pca9685_id: pca_2
+    channel: 15
