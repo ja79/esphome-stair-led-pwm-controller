@@ -166,7 +166,7 @@ All parameters are exposed as Home Assistant `number` entities and persist acros
 | `Wave overlap threshold` | 35 % | Step delay as a fraction of the fade duration. 0% = all steps fade together; 100% = next step starts only after the previous is fully lit. |
 | `Hold time` | 60 s | How long all steps stay lit after the wave completes. |
 | `Min brightness N` | 0 % | PWM floor for step N. Set > 0 for a permanent dim nightlight. |
-| `Max brightness N` | 60 % | PWM ceiling for step N. Compensate for LED brightness differences. |
+| `Max brightness N` | 100 % | PWM ceiling for step N. Compensate for LED brightness differences. |
 
 ### Adjusting the number of steps
 
