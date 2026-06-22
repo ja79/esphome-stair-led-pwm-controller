@@ -45,8 +45,7 @@ fire_alarm OFF → back to [2: hold], then normal fade-out
 
 | Qty | Component | Notes | Link |
 |-----|-----------|-------|------|
-| 1× | **ESP32-S3 DevKitC-1** | Main controller; dual-core 240 MHz, Wi-Fi + BT, 4 MB Flash | 
-[AliExpress](https://pl.aliexpress.com/item/1005006074762219.html)
+| 1× | **ESP32-S3 DevKitC-1** | Main controller; dual-core 240 MHz, Wi-Fi + BT, 4 MB Flash | [AliExpress](https://pl.aliexpress.com/item/1005006074762219.html)
 | 2× | **PCA9685 16-channel PWM driver** | I²C, 12-bit resolution, 1 kHz PWM; two boards give 32 channels | [AliExpress](https://pl.aliexpress.com/item/1005009316028268.html)
 | 32× | **N-channel MOSFET driver board** | One per step; switches LED strip current from the PCA9685 PWM signal | [AliExpress](https://pl.aliexpress.com/item/1005009419899759.html) |
 | 2× | **PIR motion sensor** | Any 3.3 V-compatible module (e.g. HC-SR501); one at top, one at bottom | — |
