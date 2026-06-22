@@ -45,7 +45,8 @@ fire_alarm OFF → back to [2: hold], then normal fade-out
 
 | Qty | Component | Notes | Link |
 |-----|-----------|-------|------|
-| 1× | **ESP32-S3 DevKitC-1** | Main controller; dual-core 240 MHz, Wi-Fi + BT, 4 MB Flash |  |[AliExpress](https://pl.aliexpress.com/item/1005006074762219.html)
+| 1× | **ESP32-S3 DevKitC-1** | Main controller; dual-core 240 MHz, Wi-Fi + BT, 4 MB Flash | 
+[AliExpress](https://pl.aliexpress.com/item/1005006074762219.html)
 | 2× | **PCA9685 16-channel PWM driver** | I²C, 12-bit resolution, 1 kHz PWM; two boards give 32 channels | [AliExpress](https://pl.aliexpress.com/item/1005009316028268.html)
 | 32× | **N-channel MOSFET driver board** | One per step; switches LED strip current from the PCA9685 PWM signal | [AliExpress](https://pl.aliexpress.com/item/1005009419899759.html) |
 | 2× | **PIR motion sensor** | Any 3.3 V-compatible module (e.g. HC-SR501); one at top, one at bottom | — |
@@ -166,7 +167,7 @@ All parameters are exposed as Home Assistant `number` entities and persist acros
 | `Wave overlap threshold` | 35 % | Step delay as a fraction of the fade duration. 0% = all steps fade together; 100% = next step starts only after the previous is fully lit. |
 | `Hold time` | 60 s | How long all steps stay lit after the wave completes. |
 | `Min brightness N` | 0 % | PWM floor for step N. Set > 0 for a permanent dim nightlight. |
-| `Max brightness N` | 100 % | PWM ceiling for step N. Compensate for LED brightness differences. |
+| `Max brightness N` | 60 % | PWM ceiling for step N. Compensate for LED brightness differences. |
 
 ### Adjusting the number of steps
 
